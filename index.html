@@ -230,11 +230,6 @@ var CFG={
   var $=function(i){return document.getElementById(i)};
   var pager=$('pager'),pages=[].slice.call(pager.children),dots=[].slice.call($('dots').children);
   $('map').href=CFG.map;
-  $('map').addEventListener('click',function(e){
-    e.preventDefault();var w=null;
-    try{w=window.open(CFG.map,'_blank','noopener,noreferrer')}catch(x){}
-    if(!w){try{window.top.location.href=CFG.map}catch(x){location.href=CFG.map}}
-  });
   $('hit').addEventListener('click',function(){
     $('gate').classList.add('open');
     setTimeout(function(){document.body.classList.add('show')},900);
