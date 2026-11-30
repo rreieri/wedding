@@ -129,6 +129,10 @@ input,textarea{font-size:calc(var(--u)*5.4)}
 .p2 .host{white-space:nowrap;font-size:calc(var(--u)*7);color:#5a2c35;-webkit-text-stroke:.4px #5a2c35;text-shadow:0 0 7px rgba(255,240,242,.75)}
 .p2 .sep{margin:calc(var(--u)*2) auto}
 .p2 .bless{margin-bottom:calc(var(--u)*2)}
+.snd{position:absolute;z-index:6;left:12px;top:calc(env(safe-area-inset-top,0px) + 12px);width:42px;height:42px;padding:0;border-radius:50%;border:0;background:rgba(90,44,53,.86);color:#fff3f4;display:grid;place-items:center;cursor:pointer;opacity:0;pointer-events:none;transition:opacity 1s ease .6s}
+body.show .snd{opacity:1;pointer-events:auto}
+.snd .off{display:none}.snd.mute .on{display:none}.snd.mute .off{display:block}
+.snd:focus-visible{outline:2px solid #fff3f4;outline-offset:3px}
 </style>
 </head>
 <body>
@@ -209,6 +213,10 @@ input,textarea{font-size:calc(var(--u)*5.4)}
 
   </div>
   <div id="wall" role="dialog" aria-label="تبريكات المعازيم"><div class="sheet"><h3>تبريكات المعازيم</h3><div id="list"></div><button id="close" type="button">إغلاق</button></div></div>
+  <button class="snd" id="snd" type="button" aria-label="إيقاف الموسيقى" aria-pressed="false">
+    <svg class="on" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" fill="currentColor"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/></svg>
+    <svg class="off" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" fill="currentColor"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></svg>
+  </button>
   <div class="swipe" id="swipe">اسحبوا للأعلى ↑</div>
   <div class="dots" id="dots">
     <button aria-label="الصفحة الأولى" aria-current="true"></button>
@@ -218,6 +226,7 @@ input,textarea{font-size:calc(var(--u)*5.4)}
   </div>
 </div>
 
+<audio id="bgm" loop preload="auto" playsinline src="music.mp3"></audio>
 <script>
 /* غيّر هذه البيانات فقط */
 var CFG={
@@ -232,9 +241,19 @@ var CFG={
   $('map').href=CFG.map;
   $('hit').addEventListener('click',function(){
     $('gate').classList.add('open');
+    startMusic();
     setTimeout(function(){document.body.classList.add('show')},900);
     setTimeout(function(){$('gate').classList.add('gone')},1900);
   });
+  var bgm=$('bgm'),want=true,fadeT=null;
+  function fade(to,ms){clearInterval(fadeT);var st=bgm.volume,n=0,k=20;fadeT=setInterval(function(){n++;bgm.volume=Math.max(0,Math.min(1,st+(to-st)*n/k));if(n>=k){clearInterval(fadeT);if(to===0)bgm.pause()}},ms/k)}
+  function startMusic(){try{bgm.volume=0;var pr=bgm.play();if(pr&&pr.catch)pr.catch(function(){want=false;$('snd').classList.add('mute')});fade(.7,2500)}catch(e){}}
+  $('snd').addEventListener('click',function(){
+    var s=$('snd');
+    if(bgm.paused||!want){want=true;s.classList.remove('mute');s.setAttribute('aria-pressed','false');s.setAttribute('aria-label','إيقاف الموسيقى');try{bgm.volume=0;bgm.play()}catch(e){}fade(.7,800)}
+    else{want=false;s.classList.add('mute');s.setAttribute('aria-pressed','true');s.setAttribute('aria-label','تشغيل الموسيقى');fade(0,500)}
+  });
+  document.addEventListener('visibilitychange',function(){if(document.hidden){bgm.pause()}else if(want&&document.body.classList.contains('show')){try{bgm.play()}catch(e){}}});
   var target=new Date(CFG.date).getTime(),nf=new Intl.NumberFormat('en');
   function tick(){
     var s=Math.max(0,Math.floor((target-Date.now())/1000)),
@@ -266,24 +285,24 @@ var CFG={
   var H=SB?{'apikey':CFG.sb.key,'Content-Type':'application/json'}:null;
   if(SB&&/^eyJ/.test(CFG.sb.key))H.Authorization='Bearer '+CFG.sb.key;
   function post(n,x){
-    if(SB)return fetch(CFG.sb.url+'/rest/v1/wishes',{method:'POST',headers:Object.assign({'Prefer':'return=minimal'},H),body:JSON.stringify({name:n,text:x})}).then(function(r){if(!r.ok)throw 0});
-    if(!db||!uid)return Promise.reject();
+    if(SB)return fetch(CFG.sb.url+'/rest/v1/wishes',{method:'POST',headers:Object.assign({'Prefer':'return=minimal'},H),body:JSON.stringify({name:n,text:x})}).then(function(r){if(!r.ok)return r.text().then(function(tx){throw 'HTTP '+r.status+' '+tx.slice(0,140)})},function(){throw 'اتصال'});
+    if(!db||!uid)return Promise.reject('غير مربوط');
     return db.collection('wishes').doc(uid).set({name:n,text:x,t:Date.now()});
   }
   function load(ok,bad){
-    if(SB){fetch(CFG.sb.url+'/rest/v1/wishes?select=name,text&order=created_at.desc&limit=200',{headers:H}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(ok).catch(bad);return}
-    if(!db){bad();return}
+    if(SB){fetch(CFG.sb.url+'/rest/v1/wishes?select=name,text&order=created_at.desc&limit=200',{headers:H}).then(function(r){if(!r.ok)return r.text().then(function(tx){throw 'HTTP '+r.status+' '+tx.slice(0,140)});return r.json()},function(){throw 'اتصال'}).then(ok).catch(bad);return}
+    if(!db){bad('غير مربوط');return}
     if(unsub)return;
-    unsub=db.collection('wishes').orderBy('t','desc').limit(200).onSnapshot(function(s){ok((s.docs||[]).map(function(d){return d.data()}))},function(){unsub=null;bad()});
+    unsub=db.collection('wishes').orderBy('t','desc').limit(200).onSnapshot(function(s){ok((s.docs||[]).map(function(d){return d.data()}))},function(){unsub=null;bad('خطأ')});
   }
   function say(m){$('msg').textContent=m}
   $('send').addEventListener('click',function(){
     var n=$('gn').value.trim().slice(0,40)||'ضيف',x=$('gt').value.trim().slice(0,300);
     if(!x){say('اكتب التهنئة أولًا');return}
     $('send').disabled=true;say('جارٍ الإرسال…');
-    post(n,x).then(function(){$('gt').value='';say('وصلت تهنئتك، شكرًا لمشاركتكم فرحتنا')}).catch(function(){say('تعذّر إرسال التهنئة الآن، حاول لاحقًا')}).then(function(){$('send').disabled=false});
+    post(n,x).then(function(){$('gt').value='';say('وصلت تهنئتك، شكرًا لمشاركتكم فرحتنا')}).catch(function(e){say('تعذّر إرسال التهنئة الآن ['+String(e&&e.message||e).slice(0,150)+']')}).then(function(){$('send').disabled=false});
   });
-  function fail(){$('list').textContent='تعذّر تحميل التبريكات الآن'}
+  function fail(e){$('list').textContent='تعذّر تحميل التبريكات الآن ['+String(e&&e.message||e||'').slice(0,150)+']'}
   function draw(rows){
     var l=$('list');l.textContent='';
     if(!rows.length){var e=document.createElement('p');e.textContent='كن أول من يهنّئ العروسين';l.appendChild(e);return}
